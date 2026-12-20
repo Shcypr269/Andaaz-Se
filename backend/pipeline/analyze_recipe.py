@@ -75,11 +75,14 @@ def validate_recipe(recipe, max_sec):
     recipe.setdefault("servingsBase", 4)
 
     for ing in recipe["ingredients"]:
-        if ing.get("precision") == "approximate":
+        if ing.get("amount") in ("", "null", "None"):
             ing["amount"] = None
+        if ing.get("amount") is None and ing.get("precision") == "exact":
+            ing["precision"] = "approximate"
+        if ing.get("precision") == "approximate":
             ing["needsReview"] = True
         ing.setdefault("confidence", "medium")
-        ing.setdefault("needsReview", ing["confidence"] == "low")
+        ing.setdefault("needsReview", ing["confidence"] == "low" or ing["amount"] is None)
 
     for i, step in enumerate(recipe["steps"], start=1):
         step["order"] = i
@@ -159,7 +162,15 @@ def build_prompt_blocks(transcript, frames, max_sec):
                 f"Video length: {max_sec}s.\n"
                 f"Timestamped transcript segments:\n{json.dumps(transcript.get('segments', []), ensure_ascii=False)}\n\n"
                 "Keep JSON compact (minified, concise phrasing; max 12 ingredients, 10 steps, 5 secretTechniques). "
-                "When an exact number is spoken in rawPhrase (e.g. '4 cups', '1 tsp', '1/2 cup'), set amount to that number and precision='exact' (only use amount=null, precision='approximate' for vague phrases like 'thoda sa', 'about', 'to taste').\n"
+                "IMPORTANT FOR QUANTITIES — DO NOT LEAVE SPOKEN OR ON-SCREEN AMOUNTS BLANK:\n"
+                "1) Read ALL text overlays inside the sampled video frames (captions showing quantities like '1/2 cup milk' or '1 tbsp ghee'). Prefer exact on-screen text when present (precision='exact', needsReview=false).\n"
+                "2) Convert spoken quantity idioms to numeric amounts: "
+                "'a tablespoon'/'ek chammach' -> amount=1, unit='tbsp', precision='exact'; "
+                "'about half a cup'/'aadha cup' -> amount=0.5, unit='cup', precision='approximate'; "
+                "'a tiny teaspoon'/'quarter teaspoon' -> amount=0.25, unit='tsp', precision='approximate'; "
+                "'3-4 cups' -> amount=3.5, unit='cups', precision='approximate'; "
+                "'a pinch'/'ek chutki' -> amount=1, unit='pinch', precision='approximate'. "
+                "KEEP amount=null and unit='andaaz' ONLY when no quantity/spoon/cup hint is given at all (e.g. 'chopped pistachio', 'thoda sa ghee').\n"
                 f"Extract the recipe into this exact JSON schema:\n{json.dumps(schema_hint)}"
             )
         }

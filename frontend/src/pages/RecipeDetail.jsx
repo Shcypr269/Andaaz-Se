@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { BookOpen, Clock, MessageCircle, PenLine, Play, Share2, Star, Users } from "lucide-react";
+import { BookOpen, Check, Clock, Copy, MessageCircle, PenLine, Play, Share2, Star, Users } from "lucide-react";
 import { getRecipe, getSharedRecipe } from "../api";
 import VideoCard from "../components/VideoCard";
 import { formatAmount, formatTime, provenanceMeta } from "../utils";
@@ -12,6 +12,7 @@ export default function RecipeDetail({ shared }) {
   const [servings, setServings] = useState(4);
   const [seekTo, setSeekTo] = useState(0);
   const [seekVersion, setSeekVersion] = useState(0);
+  const [copiedList, setCopiedList] = useState(false);
   const [error, setError] = useState("");
 
   const jumpTo = (sec) => {
@@ -34,6 +35,19 @@ export default function RecipeDetail({ shared }) {
 
   const baseServings = recipe.servingsBase || 4;
   const featuredTip = recipe.secretTechniques?.[0];
+
+  const copyShoppingList = async () => {
+    const lines = [
+      `Shopping list — ${recipe.title} (${servings} servings)`,
+      ...(recipe.ingredients || []).map((ing) => {
+        const qty = formatAmount(ing.amount, baseServings, servings, ing.unit, ing.precision);
+        return `- ${ing.name}: ${qty}`;
+      }),
+    ];
+    await navigator.clipboard?.writeText(lines.join("\n"));
+    setCopiedList(true);
+    setTimeout(() => setCopiedList(false), 1800);
+  };
 
   return (
     <div className="page stack" style={{ gap: 18 }}>
@@ -119,9 +133,13 @@ export default function RecipeDetail({ shared }) {
 
       {tab === "ingredients" && (
         <div className="card stack" style={{ gap: 10 }}>
-          <div className="between">
+          <div className="between" style={{ flexWrap: "wrap", gap: 8 }}>
             <strong style={{ fontSize: 15 }}>Ingredients</strong>
-            <div className="row" style={{ gap: 6 }}>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="chip-ts" onClick={copyShoppingList}>
+                {copiedList ? <Check size={12} /> : <Copy size={12} />}
+                {copiedList ? "Copied" : "Copy List"}
+              </button>
               <span className="small muted">Scale for</span>
               <select
                 className="select"

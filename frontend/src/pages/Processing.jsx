@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Check, Clock, Sparkles } from "lucide-react";
 import { advanceDemoStage, getRecipe, isLiveApi } from "../api";
+import { formatTime } from "../utils";
 
 const STEPS = [
   { key: "EXTRACTING", label: "Extracting Audio & Frames" },
@@ -14,7 +15,13 @@ export default function Processing() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [stage, setStage] = useState("EXTRACTING");
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const tick = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(tick);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -58,14 +65,19 @@ export default function Processing() {
 
   return (
     <div className="page stack" style={{ gap: 20, paddingTop: 28 }}>
-      <div>
-        <div className="row" style={{ gap: 8 }}>
-          <Sparkles size={24} color="var(--plum)" />
-          <h2 className="serif" style={{ margin: 0, fontSize: 30 }}>Processing Your Recipe...</h2>
+      <div className="between" style={{ flexWrap: "wrap", gap: 10 }}>
+        <div>
+          <div className="row" style={{ gap: 8 }}>
+            <Sparkles size={24} color="var(--plum)" />
+            <h2 className="serif" style={{ margin: 0, fontSize: 30 }}>Processing Your Recipe...</h2>
+          </div>
+          <p className="muted" style={{ margin: "6px 0 0", fontSize: 15 }}>
+            Our AI is working its magic! ✨
+          </p>
         </div>
-        <p className="muted" style={{ margin: "6px 0 0", fontSize: 15 }}>
-          Our AI is working its magic! ✨
-        </p>
+        <Link to="/vault" className="btn btn-outline" style={{ padding: "8px 16px", fontSize: 13 }}>
+          Browse Vault while waiting
+        </Link>
       </div>
 
       <div className="card stack" style={{ padding: "28px 24px", gap: 18 }}>
@@ -99,8 +111,10 @@ export default function Processing() {
           </div>
         </div>
 
-        <div style={{ textAlign: "center", fontWeight: 600, fontSize: 14.5 }}>
-          This may take a few moments. Feel free to grab a cup of chai! ☕
+        <div style={{ textAlign: "center" }}>
+          <div className="small muted">
+            This may take a few moments. Feel free to grab a cup of chai! ☕
+          </div>
         </div>
 
         {error ? (
@@ -108,9 +122,9 @@ export default function Processing() {
             <strong>Pipeline stopped:</strong> {error}
           </div>
         ) : (
-          <div className="card card-lavender row" style={{ justifyContent: "center", padding: "12px 16px", gap: 8 }}>
+          <div className="card card-lavender row" style={{ justifyContent: "center", padding: "12px 16px", gap: 10 }}>
             <Clock size={18} color="var(--plum)" />
-            <strong style={{ color: "var(--ink)" }}>Estimated Time: ~1 min</strong>
+            <strong style={{ color: "var(--ink)" }}>Elapsed: {formatTime(elapsed)}</strong>
           </div>
         )}
       </div>

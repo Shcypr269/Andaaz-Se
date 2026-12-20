@@ -36,6 +36,18 @@ export default function Review() {
     setRecipe({ ...recipe, secretTechniques: next });
   };
 
+  const confirmAll = () => {
+    setRecipe({
+      ...recipe,
+      ingredients: (recipe.ingredients || []).map((ing) => ({ ...ing, needsReview: false })),
+      secretTechniques: (recipe.secretTechniques || []).map((tech) => ({ ...tech, needsReview: false })),
+    });
+  };
+
+  const pendingCount =
+    (recipe.ingredients || []).filter((i) => i.needsReview).length +
+    (recipe.secretTechniques || []).filter((t) => t.needsReview).length;
+
   const handlePublish = async () => {
     setSaving(true);
     try {
@@ -78,6 +90,12 @@ export default function Review() {
             onChange={(e) => setRecipe({ ...recipe, title: e.target.value })}
           />
         </div>
+
+        {pendingCount > 0 && (
+          <button type="button" className="btn btn-soft btn-full" onClick={confirmAll}>
+            <Check size={15} /> Confirm All Suggestions ({pendingCount})
+          </button>
+        )}
 
         <button type="button" className="btn btn-primary btn-full" disabled={saving} onClick={handlePublish}>
           {saving ? "Publishing..." : "Publish to Family Vault"}

@@ -166,7 +166,7 @@ Resources:
     Properties:
       PackageType: Image
       MemorySize: 3008
-      Timeout: 300
+      Timeout: 900
       Policies:
         - S3CrudPolicy:
             BucketName: !Ref MediaBucket
