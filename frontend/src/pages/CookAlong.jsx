@@ -137,7 +137,7 @@ export default function CookAlong() {
   const totalSteps = recipe.steps.length;
   const pct = Math.round(((stepIdx + 1) / totalSteps) * 100);
   const checkedCount = Object.values(checked).filter(Boolean).length;
-  const shareUrl = `${window.location.origin}/r/${recipe.shareSlug || recipe.recipeId}`;
+  const shareUrl = `${window.location.origin}/#/r/${recipe.shareSlug || recipe.recipeId}`;
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(`I just cooked ${recipe.title} by ${recipe.authorLabel || "Dadi"} using Andaaz Se! Try the recipe: ${shareUrl}`)}`;
   const matchingTip = (recipe.secretTechniques || []).find(
     (t) => t.timestampSec >= step.startSec - 10 && t.timestampSec <= (step.endSec || step.startSec + 45) + 10

@@ -16,7 +16,7 @@ export default function Share() {
 
   if (!recipe) return <div className="page"><div className="card muted">Loading share options...</div></div>;
 
-  const shareUrl = `${window.location.origin}/r/${recipe.shareSlug || recipe.recipeId}`;
+  const shareUrl = `${window.location.origin}/#/r/${recipe.shareSlug || recipe.recipeId}`;
 
   const copyLink = async () => {
     await navigator.clipboard?.writeText(shareUrl);

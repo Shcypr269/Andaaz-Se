@@ -1,4 +1,4 @@
-import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { HashRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   ChevronLeft,
   ChefHat,
@@ -133,8 +133,8 @@ function Shell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <Shell />
-    </BrowserRouter>
+    </HashRouter>
   );
 }
