@@ -118,6 +118,12 @@ Resources:
             ApiId: !Ref HttpApi
             Path: "/recipes/upload-url"
             Method: POST
+        FromUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes/from-url"
+            Method: POST
         Process:
           Type: HttpApi
           Properties:

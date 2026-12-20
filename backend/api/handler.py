@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from urllib.parse import urlparse
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -106,6 +107,51 @@ def create_upload_url(body):
         ExpiresIn=900,
     )
     return respond(200, {"recipeId": recipe_id, "uploadUrl": upload_url, "videoKey": video_key})
+
+
+ALLOWED_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "instagram.com", "www.instagram.com", "instagr.am")
+
+
+def create_from_url(body):
+    source_url = (body.get("url") or "").strip()
+    parsed = urlparse(source_url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or host not in ALLOWED_HOSTS:
+        return respond(400, {"error": "Please paste a valid YouTube or Instagram video link."})
+
+    language_mode = body.get("languageMode", "mixed_hi_en")
+    if language_mode not in {"mixed_hi_en", "hi", "bn"}:
+        language_mode = "mixed_hi_en"
+
+    recipe_id = str(uuid.uuid4())
+    video_key = f"uploads/{recipe_id}/source.mp4"
+    now = datetime.now(timezone.utc).isoformat()
+
+    TABLE.put_item(Item={
+        "recipeId": recipe_id,
+        "status": "PROCESSING",
+        "stage": "EXTRACTING",
+        "videoKey": video_key,
+        "sourceUrl": source_url,
+        "languageMode": language_mode,
+        "title": body.get("title") or "Imported Recipe",
+        "authorLabel": body.get("authorLabel") or "Dadi",
+        "createdAt": now,
+        "updatedAt": now,
+        "errorMessage": None,
+    })
+
+    sfn.start_execution(
+        stateMachineArn=STATE_MACHINE_ARN,
+        name=f"run-{recipe_id[:16]}-{int(datetime.now().timestamp())}",
+        input=json.dumps({
+            "recipeId": recipe_id,
+            "videoKey": video_key,
+            "sourceUrl": source_url,
+            "languageMode": language_mode,
+        }),
+    )
+    return respond(202, {"recipeId": recipe_id, "status": "PROCESSING", "stage": "EXTRACTING"})
 
 
 def start_process(recipe_id):
@@ -271,6 +317,8 @@ def lambda_handler(event, context):
 
     if route == "POST /recipes/upload-url":
         return create_upload_url(body)
+    if route == "POST /recipes/from-url":
+        return create_from_url(body)
     if route == "POST /recipes/{id}/process":
         return start_process(params["id"])
     if route == "GET /recipes":

@@ -64,9 +64,26 @@ def transcribe_audio(audio_path, language_mode):
     return segments, " ".join(texts), [lang_code]
 
 
+def download_from_url(source_url, dest_path):
+    cmd = [
+        "yt-dlp",
+        "--no-playlist",
+        "--max-filesize", "150M",
+        "-f", "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[ext=mp4]/b",
+        "--merge-output-format", "mp4",
+        "-o", dest_path,
+        source_url,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0 or not os.path.exists(dest_path):
+        err = (res.stderr or res.stdout or "Download failed").strip().splitlines()[-1]
+        raise RuntimeError(f"Could not fetch video from URL (try uploading the MP4 directly): {err[:240]}")
+
+
 def lambda_handler(event, context):
     recipe_id = event["recipeId"]
     video_key = event["videoKey"]
+    source_url = event.get("sourceUrl")
     language_mode = event.get("languageMode", "mixed_hi_en")
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -75,7 +92,11 @@ def lambda_handler(event, context):
         frames_dir = os.path.join(tmp, "frames")
         os.makedirs(frames_dir, exist_ok=True)
 
-        s3.download_file(BUCKET, video_key, video_path)
+        if source_url:
+            download_from_url(source_url, video_path)
+            s3.upload_file(video_path, BUCKET, video_key, ExtraArgs={"ContentType": "video/mp4"})
+        else:
+            s3.download_file(BUCKET, video_key, video_path)
         duration_sec = probe_duration(video_path)
 
         subprocess.check_call([

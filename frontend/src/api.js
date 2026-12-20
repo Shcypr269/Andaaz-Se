@@ -80,6 +80,32 @@ export async function askDadi(recipe, question, language = "hinglish") {
   });
 }
 
+export async function importFromUrl(url, { title, authorLabel, languageMode }) {
+  if (!isLiveApi) {
+    const id = `local-${Date.now()}`;
+    const base = SAMPLE_RECIPES[0];
+    const clone = {
+      ...base,
+      recipeId: id,
+      shareSlug: `${(title || "imported-recipe").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${id.slice(-4)}`,
+      title: title || "Imported Recipe",
+      authorLabel: authorLabel || "Dadi",
+      languageMode,
+      status: "PROCESSING",
+      stage: "EXTRACTING",
+      isMockFallback: true,
+      updatedAt: new Date().toISOString(),
+    };
+    writeLocal([clone, ...readLocal()]);
+    return clone;
+  }
+
+  return request("/recipes/from-url", {
+    method: "POST",
+    body: JSON.stringify({ url, title, authorLabel, languageMode }),
+  });
+}
+
 export async function uploadAndProcessVideo(file, { title, authorLabel, languageMode }) {
   if (!isLiveApi) {
     const id = `local-${Date.now()}`;

@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CloudUpload, Play } from "lucide-react";
-import { isLiveApi, uploadAndProcessVideo } from "../api";
+import { ArrowRight, CloudUpload, Link2, Play } from "lucide-react";
+import { importFromUrl, isLiveApi, uploadAndProcessVideo } from "../api";
 
 export default function Upload() {
   const navigate = useNavigate();
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
+  const [sourceUrl, setSourceUrl] = useState("");
   const [title, setTitle] = useState("");
   const [authorLabel, setAuthorLabel] = useState("Dadi");
   const [languageMode, setLanguageMode] = useState("mixed_hi_en");
@@ -38,12 +39,31 @@ export default function Upload() {
     }
   };
 
+  const handleUrlImport = async (e) => {
+    e.preventDefault();
+    const trimmed = sourceUrl.trim();
+    if (!trimmed) {
+      setError("Please paste a YouTube or Instagram link.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const created = await importFromUrl(trimmed, { title, authorLabel, languageMode });
+      navigate(`/processing/${created.recipeId}`);
+    } catch (err) {
+      setError(err.message || "Could not import link");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="page stack" style={{ gap: 16 }}>
       <div>
-        <h2 className="serif" style={{ margin: "0 0 6px", fontSize: 26 }}>Upload Your Cooking Video</h2>
+        <h2 className="serif" style={{ margin: "0 0 6px", fontSize: 28 }}>Upload Your Video</h2>
         <p className="muted small" style={{ margin: 0 }}>
-          Record or upload a short clip (1–3 min works best) of your Dadi making a traditional dish.
+          Upload a short clip of your Dadi cooking, or paste a public YouTube / Instagram link.
         </p>
       </div>
 
@@ -86,9 +106,42 @@ export default function Upload() {
         </div>
       </div>
 
+      <div className="row small muted" style={{ justifyContent: "center", gap: 10 }}>
+        <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+        <strong>OR</strong>
+        <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+      </div>
+
+      <form onSubmit={handleUrlImport} className="card stack" style={{ gap: 10, padding: 14 }}>
+        <label className="small row" style={{ fontWeight: 700, gap: 6 }}>
+          <Link2 size={15} color="var(--plum)" /> Paste YouTube or Instagram Link
+        </label>
+        <div className="row">
+          <input
+            className="field"
+            type="url"
+            placeholder="https://youtube.com/... or https://instagram.com/reel/..."
+            value={sourceUrl}
+            onChange={(e) => setSourceUrl(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: 46, height: 46, padding: 0, flexShrink: 0 }}
+            disabled={busy || !sourceUrl.trim()}
+            aria-label="Import from URL"
+          >
+            <ArrowRight size={18} />
+          </button>
+        </div>
+        <div className="small muted">
+          Works with public YouTube videos/Shorts and public Instagram Reels.
+        </div>
+      </form>
+
       <div className="card stack" style={{ gap: 10 }}>
         <div>
-          <label className="small" style={{ fontWeight: 700, display: "block", marginBottom: 5 }}>Recipe Title</label>
+          <label className="small" style={{ fontWeight: 700, display: "block", marginBottom: 5 }}>Recipe Title (optional)</label>
           <input className="field" placeholder="e.g. Gajar Ka Halwa" value={title} onChange={(e) => setTitle(e.target.value)} />
         </div>
         <div className="row">
@@ -107,31 +160,37 @@ export default function Upload() {
         </div>
         {error && <div className="small" style={{ color: "#b42318", fontWeight: 600 }}>{error}</div>}
         <button type="button" className="btn btn-primary btn-full" disabled={busy || !file} onClick={handleSubmit}>
-          {busy ? "Starting Pipeline..." : "Analyze Cooking Video"}
+          {busy ? "Starting Pipeline..." : "Analyze Uploaded Video"}
         </button>
       </div>
 
-      <div>
-        <div className="small" style={{ fontWeight: 700, marginBottom: 8 }}>Or try with a sample:</div>
-        <div className="card between" style={{ padding: 12 }}>
-          <div className="row" style={{ gap: 12 }}>
-            <div className="thumb-box" style={{ background: "linear-gradient(135deg, #ffd7b5, #f48c42)" }}>🥕</div>
-            <div>
-              <div style={{ fontWeight: 700 }}>Gajar Ka Halwa</div>
-              <div className="small muted">(sample video)</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: 40, height: 40, padding: 0 }}
-            onClick={() => navigate("/recipes/sample-gajar-halwa")}
-            aria-label="Open sample recipe"
-          >
-            <Play size={16} fill="currentColor" />
-          </button>
-        </div>
+      <div className="card card-peach small">
+        💡 Tip: Keep videos 1–3 mins for best results!
       </div>
+
+      {!isLiveApi && (
+        <div>
+          <div className="small" style={{ fontWeight: 700, marginBottom: 8 }}>Or try with a sample:</div>
+          <div className="card between" style={{ padding: 12 }}>
+            <div className="row" style={{ gap: 12 }}>
+              <div className="thumb-box" style={{ background: "linear-gradient(135deg, #ffd7b5, #f48c42)" }}>🥕</div>
+              <div>
+                <div style={{ fontWeight: 700 }}>Gajar Ka Halwa</div>
+                <div className="small muted">(sample video)</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: 40, height: 40, padding: 0 }}
+              onClick={() => navigate("/recipes/sample-gajar-halwa")}
+              aria-label="Open sample recipe"
+            >
+              <Play size={16} fill="currentColor" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
