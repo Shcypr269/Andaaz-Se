@@ -1,0 +1,10 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "andaaz-se"
+region = "ap-south-1"
+confirm_changeset = false
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+resolve_image_repos = true
+parameter_overrides = "BedrockModelId=apac.amazon.nova-lite-v1:0 AllowedOrigin=*"

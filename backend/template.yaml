@@ -1,0 +1,375 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Andaaz Se - Multimodal family recipe preservation platform (Free-Tier safe MVP)
+
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+  OwnerEmail:
+    Type: String
+    Default: ""
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+
+Conditions:
+  HasOwnerEmail: !Not [!Equals [!Ref OwnerEmail, ""]]
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 256
+    Architectures: [x86_64]
+    Environment:
+      Variables:
+        BUCKET_NAME: !Ref MediaBucket
+        TABLE_NAME: !Ref RecipesTable
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        SNS_TOPIC_ARN: !If [HasOwnerEmail, !Ref RecipeReadyTopic, ""]
+
+Resources:
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Ref AllowedOrigin]
+            AllowedMethods: [GET, PUT, HEAD]
+            AllowedHeaders: ["*"]
+            ExposedHeaders: [ETag, Content-Range, Accept-Ranges]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireTempArtifacts
+            Status: Enabled
+            ExpirationInDays: 30
+            Prefix: audio/
+          - Id: ExpireTempFrames
+            Status: Enabled
+            ExpirationInDays: 30
+            Prefix: frames/
+
+  RecipesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: recipeId
+          AttributeType: S
+        - AttributeName: shareSlug
+          AttributeType: S
+      KeySchema:
+        - AttributeName: recipeId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: shareSlug-index
+          KeySchema:
+            - AttributeName: shareSlug
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  RecipeReadyTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasOwnerEmail
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref OwnerEmail
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+        AllowHeaders: ["Content-Type", "Authorization"]
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: api/
+      Handler: handler.lambda_handler
+      MemorySize: 512
+      Timeout: 30
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Ref RecipePipeline
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref MediaBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RecipesTable
+        - StepFunctionsExecutionPolicy:
+            StateMachineName: !GetAtt RecipePipeline.Name
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource: "*"
+            - Effect: Allow
+              Action: [dynamodb:Query]
+              Resource: !Sub "${RecipesTable.Arn}/index/*"
+      Events:
+        UploadUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes/upload-url"
+            Method: POST
+        Process:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes/{id}/process"
+            Method: POST
+        List:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes"
+            Method: GET
+        Get:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes/{id}"
+            Method: GET
+        Update:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes/{id}"
+            Method: PUT
+        Delete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes/{id}"
+            Method: DELETE
+        Ask:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/recipes/{id}/ask"
+            Method: POST
+        PublicShare:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: "/r/{shareSlug}"
+            Method: GET
+
+  ExtractMediaFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      MemorySize: 3008
+      Timeout: 300
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref MediaBucket
+    Metadata:
+      DockerTag: latest
+      DockerContext: ./extract_media
+      Dockerfile: Dockerfile
+
+  TranscribeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: pipeline/
+      Handler: transcribe_job.lambda_handler
+      Timeout: 60
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref MediaBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - transcribe:StartTranscriptionJob
+                - transcribe:GetTranscriptionJob
+              Resource: "*"
+
+  AnalyzeRecipeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: pipeline/
+      Handler: analyze_recipe.lambda_handler
+      MemorySize: 1024
+      Timeout: 180
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref MediaBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RecipesTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource: "*"
+            - Effect: Allow
+              Action: [sns:Publish]
+              Resource: !If [HasOwnerEmail, !Ref RecipeReadyTopic, "arn:aws:sns:*:*:unused"]
+
+  RecipePipeline:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Type: STANDARD
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ExtractMediaFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref TranscribeFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref AnalyzeRecipeFunction
+        - DynamoDBWritePolicy:
+            TableName: !Ref RecipesTable
+      Definition:
+        StartAt: SetExtracting
+        States:
+          SetExtracting:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: !Ref RecipesTable
+              Key:
+                recipeId: { S.$: $.recipeId }
+              UpdateExpression: "SET #s = :s, #st = :st, updatedAt = :u, errorMessage = :e"
+              ExpressionAttributeNames: { "#s": "status", "#st": "stage" }
+              ExpressionAttributeValues:
+                ":s": { S: PROCESSING }
+                ":st": { S: EXTRACTING }
+                ":u": { S.$: $$.State.EnteredTime }
+                ":e": { "NULL": true }
+            ResultPath: null
+            Next: ExtractMedia
+
+          ExtractMedia:
+            Type: Task
+            Resource: !GetAtt ExtractMediaFunction.Arn
+            ResultPath: $.media
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error
+                Next: MarkFailed
+            Next: SetTranscribing
+
+          SetTranscribing:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: !Ref RecipesTable
+              Key:
+                recipeId: { S.$: $.recipeId }
+              UpdateExpression: "SET #st = :st, updatedAt = :u"
+              ExpressionAttributeNames: { "#st": "stage" }
+              ExpressionAttributeValues:
+                ":st": { S: TRANSCRIBING }
+                ":u": { S.$: $$.State.EnteredTime }
+            ResultPath: null
+            Next: StartTranscribe
+
+          StartTranscribe:
+            Type: Task
+            Resource: !GetAtt TranscribeFunction.Arn
+            Parameters:
+              action: start
+              recipeId.$: $.recipeId
+              audioKey.$: $.media.audioKey
+              languageMode.$: $.languageMode
+            ResultPath: $.transcribe
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error
+                Next: MarkFailed
+            Next: WaitForTranscribe
+
+          WaitForTranscribe:
+            Type: Wait
+            Seconds: 15
+            Next: CheckTranscribe
+
+          CheckTranscribe:
+            Type: Task
+            Resource: !GetAtt TranscribeFunction.Arn
+            Parameters:
+              action: check
+              recipeId.$: $.recipeId
+              jobName.$: $.transcribe.jobName
+            ResultPath: $.transcribe
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error
+                Next: MarkFailed
+            Next: IsTranscribeDone
+
+          IsTranscribeDone:
+            Type: Choice
+            Choices:
+              - Variable: $.transcribe.status
+                StringEquals: COMPLETED
+                Next: SetAnalyzing
+              - Variable: $.transcribe.status
+                StringEquals: FAILED
+                Next: MarkFailed
+            Default: WaitForTranscribe
+
+          SetAnalyzing:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: !Ref RecipesTable
+              Key:
+                recipeId: { S.$: $.recipeId }
+              UpdateExpression: "SET #st = :st, updatedAt = :u"
+              ExpressionAttributeNames: { "#st": "stage" }
+              ExpressionAttributeValues:
+                ":st": { S: ANALYZING }
+                ":u": { S.$: $$.State.EnteredTime }
+            ResultPath: null
+            Next: AnalyzeRecipe
+
+          AnalyzeRecipe:
+            Type: Task
+            Resource: !GetAtt AnalyzeRecipeFunction.Arn
+            Parameters:
+              recipeId.$: $.recipeId
+              videoKey.$: $.videoKey
+              frameManifestKey.$: $.media.frameManifestKey
+              sourceClipDurationSec.$: $.media.durationSec
+              transcriptKey.$: $.transcribe.transcriptKey
+              detectedLanguages.$: $.transcribe.detectedLanguages
+              languageMode.$: $.languageMode
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error
+                Next: MarkFailed
+            End: true
+
+          MarkFailed:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:updateItem
+            Parameters:
+              TableName: !Ref RecipesTable
+              Key:
+                recipeId: { S.$: $.recipeId }
+              UpdateExpression: "SET #s = :s, #st = :st, updatedAt = :u, errorMessage = :e"
+              ExpressionAttributeNames: { "#s": "status", "#st": "stage" }
+              ExpressionAttributeValues:
+                ":s": { S: FAILED }
+                ":st": { S: DONE }
+                ":u": { S.$: $$.State.EnteredTime }
+                ":e": { S.$: "States.JsonToString($.error)" }
+            End: true
+
+Outputs:
+  ApiBaseUrl:
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  BucketName:
+    Value: !Ref MediaBucket
+  TableName:
+    Value: !Ref RecipesTable
